@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Swipeable Keyboard + Predictive Text – iframe demo</title>
+  <style>
+    :root {
+      --bg: #0f172a; /* slate-900 */
+      --card: #111827; /* gray-900 */
+      --key: #1f2937; /* gray-800 */
+      --key-active: #334155; /* slate-700 */
+      --key-outline: #475569; /* slate-600 */
+      --text: #e5e7eb; /* gray-200 */
+      --accent: #93c5fd; /* blue-300 */
+    }
+    html, body { height: 100%; }
+    body {
+      margin: 0; background: var(--bg); color: var(--text); font-family: system-ui, -apple-system, Segoe UI, Roboto, "Helvetica Neue", Arial, "Noto Sans";
+      display: grid; place-items: center; padding: 1rem;
+    }
+    .demo { width: min(900px, 100%); display: grid; gap: 12px; }
+    .title { font-weight: 700; letter-spacing: 0.2px; opacity: 0.9; }
+    .host-input {
+      border: 1px solid var(--key-outline);
+      background: var(--card); color: var(--text);
+      border-radius: 12px; padding: 14px 16px; font-size: 16px; outline: none;
+    }
+    iframe {
+      width: 100%; height: 380px; border: 1px solid var(--key-outline);
+      border-radius: 16px; overflow: hidden; background: var(--card);
+    }
+    .note { font-size: 12px; opacity: 0.75; }
+  </style>
+</head>
+<body>
+  <div class="demo">
+    <div class="title">Swipeable On-Screen Keyboard + Predictive Text (inside iframe)</div>
+    <input id="hostField" class="host-input" placeholder="Type by tapping or swiping across keys in the iframe below…">
+
+    <!-- Entire keyboard runs inside this iframe (via srcdoc) -->
+    <iframe id="kbdFrame" title="Swipe Keyboard" allow="pointer-lock"
+      srcdoc='<!DOCTYPE html><html lang="en"><head><meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <style>
+          :root{--bg:#111827;--row:#0b1220;--key:#1f2937;--keyOn:#3b3f52;--text:#e5e7eb;--accent:#93c5fd;--trail:#1e293b80}
+          html,body{height:100%}
+          body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial;display:grid;grid-template-rows:auto auto 1fr}
+          .top{display:flex;gap:8px;align-items:center;padding:8px 10px;border-bottom:1px solid #243041}
+          .screen{flex:1;border:1px solid #2b3547;background:#0b1220;border-radius:10px;padding:10px;font-size:16px;outline:none;color:var(--text)}
+          .bar{display:flex;gap:8px;padding:8px 10px;border-bottom:1px solid #243041}
+          .chip{background:#0d1424;border:1px solid #2b3547;border-radius:999px;padding:8px 12px;font-weight:700;cursor:pointer;user-select:none}
+          .chip:hover{outline:2px solid var(--accent)}
+          .kbd{user-select:none;touch-action:none;display:grid;gap:8px;padding:12px}
+          .row{display:grid;grid-auto-flow:column;gap:8px}
+          .key{display:grid;place-items:center;background:var(--key);border-radius:12px;padding:10px 0;border:1px solid #2b3547;min-height:48px;font-weight:600}
+          .space{grid-column:span 5}
+          .row.r1{grid-template-columns:repeat(10,1fr)}
+          .row.r2{grid-template-columns:0.5fr repeat(9,1fr) 0.5fr}
+          .row.r3{grid-template-columns:1.2fr repeat(7,1fr) 1.2fr}
+          .row.r4{grid-template-columns:1fr 2fr 1fr}
+          .key.active{background:var(--keyOn);outline:2px solid var(--accent)}
+          .trail{position:absolute;pointer-events:none}
+          .trail svg{width:100%;height:100%}
+          .trail path{stroke:var(--accent);stroke-width:6;fill:none;stroke-linecap:round;stroke-linejoin:round;opacity:.75}
+          .wrap{position:relative;height:100%}
+          .status{font-size:12px;opacity:.65;padding:0 12px}
+          button#doLoad{background:#1f2937;color:var(--text);border:1px solid #2b3547;border-radius:10px;padding:10px 12px;font-weight:700}
+        </style>
+      </head>
+      <body>
+        <div class="top">
+          <input id="screen" class="screen" placeholder="Keyboard target inside iframe">
+          <button id="clear" title="Clear">Clear</button>
+          <button id="doLoad" title="Load core lexicon">Load core</button>
+        </div>
+
+        <div class="bar" id="suggestBar" aria-label="Suggestions">
+          <div class="chip" data-i="0"></div>
+          <div class="chip" data-i="1"></div>
+          <div class="chip" data-i="2"></div>
+        </div>
+
+        <div class="status" id="status">
+          Tap keys or swipe across them to spell. Releasing shows suggestions.
+          "Load core" will fetch <code>lexicon-core-en.json</code> from the same folder (if present).
+        </div>
+
+        <div class="wrap">
+          <div id="kbd" class="kbd" role="application" aria-label="Swipeable keyboard"></div>
+          <div class="trail" id="trail"></div>
+        </div>
+
+        <script>
+          (function(){
+            // --- Minimal starter lexicon (fallback) ---
+            // Format: [word, Zipf frequency]
+            const MINI = [
+              ["the",6.5],["be",6.3],["to",6.3],["of",6.2],["and",6.2],["a",6.1],["in",6.1],["that",5.9],["have",5.7],["I",5.7],
+              ["it",5.7],["for",5.6],["not",5.5],["on",5.5],["with",5.4],["he",5.4],["as",5.3],["you",5.3],["do",5.2],["at",5.2],
+              ["this",5.2],["but",5.1],["his",5.1],["by",5.1],["from",5.1],["they",5.0],["we",5.0],["say",5.0],["her",4.9],["she",4.9],
+              ["or",4.9],["will",4.9],["my",4.8],["one",4.8],["all",4.8],["would",4.7],["there",4.7],["their",4.7],["what",4.7],["so",4.6],
+              ["up",4.6],["out",4.6],["if",4.6],["about",4.5],["who",4.5],["get",4.5],["which",4.5],["go",4.5],["me",4.5],["when",4.5],
+              ["make",4.4],["can",4.4],["like",4.4],["time",4.3],["no",4.3],["just",4.3],["him",4.3],["know",4.3],["take",4.2],["people",4.2],
+              ["into",4.2],["year",4.2],["your",4.2],["good",4.1],["some",4.1],["could",4.1],["them",4.1],["see",4.1],["other",4.1],["than",4.1],
+              ["then",4.1],["now",4.1],["look",4.0],["only",4.0],["come",4.0],["its",4.0],["over",4.0],["think",4.0],["also",4.0],["back",4.0],
+              ["after",3.9],["use",3.9],["two",3.9],["how",3.9],["our",3.9],["work",3.9],["first",3.9],["well",3.9],["way",3.9],["even",3.9],
+              ["new",3.9],["want",3.9],["because",3.8],["any",3.8],["these",3.8],["give",3.8],["day",3.8],["most",3.8],["us",3.8]
+            ];
+
+            let LEX = MINI; // replaced when core loads
+            let LEX_WORDS = LEX.map(([w])=>w);
+            let LEX_FREQ = new Map(LEX);
+
+            async function loadCore(){
+              const btn = document.getElementById("doLoad");
+              btn.disabled = true; btn.textContent = "Loading…";
+              try{
+                const res = await fetch("lexicon-core-en.json", {cache:"default"});
+                if(!res.ok) throw new Error("HTTP " + res.status);
+                const arr = await res.json(); // expects [[word, zipf], ...]
+                if(!Array.isArray(arr) || !arr.length) throw new Error("Bad JSON");
+                LEX = arr; LEX_WORDS = arr.map(([w])=>w); LEX_FREQ = new Map(arr);
+                status.textContent = `Core lexicon loaded (words: ${LEX.length.toLocaleString()}).`;
+              }catch(e){
+                status.textContent = "Core lexicon not found — using built-in mini list. Place lexicon-core-en.json next to this HTML.";
+              }finally{ btn.disabled = false; btn.textContent = "Load core"; }
+            }
+
+            function candidates(prefix, limit=8){
+              if(!prefix) return [];
+              prefix = prefix.toLowerCase();
+              const out = [];
+              for(let i=0;i<LEX_WORDS.length;i++){
+                const w = LEX_WORDS[i];
+                if(w.startsWith(prefix)) out.push(w);
+              }
+              out.sort((a,b)=> (LEX_FREQ.get(b)||0) - (LEX_FREQ.get(a)||0));
+              return out.slice(0,limit);
+            }
+
+            const BIGRAM = new Map([
+              ["of the", 1.0],["in the", 1.0],["to the", 0.9],["for the",0.8],["on the",0.8],["to be",0.8],["and the",0.7],["it is",0.6],["with the",0.6]
+            ]);
+
+            function rankWithContext(prevWord, cands){
+              if(!prevWord) return cands;
+              return [...cands].sort((a,b)=>{
+                const fa = (LEX_FREQ.get(a)||0) + (BIGRAM.get((prevWord+" "+a).toLowerCase())||0);
+                const fb = (LEX_FREQ.get(b)||0) + (BIGRAM.get((prevWord+" "+b).toLowerCase())||0);
+                return fb-fa;
+              });
+            }
+
+            // --- Keyboard setup ---
+            const rows = [
+              ["q","w","e","r","t","y","u","i","o","p"],
+              ["\\u2190","a","s","d","f","g","h","j","k","l","\\u232b"],
+              ["shift","z","x","c","v","b","n","m","back"],
+              ["123","space","enter"]
+            ];
+
+            const kbd = document.getElementById("kbd");
+            const screen = document.getElementById("screen");
+            const status = document.getElementById("status");
+            const trailEl = document.getElementById("trail");
+            const clearBtn = document.getElementById("clear");
+            const loadBtn = document.getElementById("doLoad");
+            const bar = document.getElementById("suggestBar");
+            const chips = [...bar.querySelectorAll(".chip")];
+
+            let shift = false;
+            let dragging = false;
+            let path = []; // keys visited during swipe
+            let lastKey = null;
+            let startTime = 0;
+
+            function makeKey(label){
+              const btn = document.createElement("div");
+              btn.className = "key";
+              btn.dataset.key = label;
+              btn.setAttribute("aria-label", label === "\\u232b" ? "Backspace" : label);
+              btn.textContent = label === "space" ? "␣" : (label === "back" ? "⌫" : (label === "shift" ? "⇧" : label));
+              if(label === "space") btn.classList.add("space");
+              return btn;
+            }
+
+            function layout(){
+              kbd.innerHTML = "";
+              const r1 = document.createElement("div"); r1.className = "row r1";
+              rows[0].forEach(k=> r1.appendChild(makeKey(k)));
+              const r2 = document.createElement("div"); r2.className = "row r2";
+              rows[1].forEach(k=> r2.appendChild(makeKey(k)));
+              const r3 = document.createElement("div"); r3.className = "row r3";
+              rows[2].forEach(k=> r3.appendChild(makeKey(k)));
+              const r4 = document.createElement("div"); r4.className = "row r4";
+              rows[3].forEach(k=> r4.appendChild(makeKey(k)));
+              kbd.append(r1,r2,r3,r4);
+            }
+
+            function keyFromPoint(x,y){
+              const el = document.elementFromPoint(x,y);
+              return el && el.classList && el.classList.contains("key") ? el : el && el.closest && el.closest(".key");
+            }
+
+            function commit(text){
+              if(!text) return;
+              const before = screen.value;
+              const toInsert = text; // keep lower; host/sentence casing is app-level
+              screen.value = before + toInsert;
+              window.parent && window.parent.postMessage({type:"keyboardInput", data:{text: toInsert}}, "*");
+              updateSuggestions();
+            }
+
+            function replaceLastToken(newWord){
+              if(!newWord) return;
+              const txt = screen.value;
+              const m = txt.match(/([\\s\\S]*?)(\\b)([^\\s]*)$/);
+              if(m){
+                const replaced = m[1] + (m[2]||"") + newWord;
+                screen.value = replaced;
+              } else {
+                screen.value = newWord;
+              }
+              window.parent && window.parent.postMessage({type:"keyboardReplaceLast", data:{text:newWord}}, "*");
+              updateSuggestions();
+            }
+
+            function simplifyPath(keys){
+              const seq = [];
+              for(const k of keys){
+                const label = k.dataset.key;
+                if(label === "\\u2190" || label === "\\u232b") continue;
+                if(!seq.length || seq[seq.length-1] !== label){ seq.push(label); }
+              }
+              return seq.filter(l => /^([a-z]|space|enter|back|shift|123)$/.test(l)).join("");
+            }
+
+            function activate(key){ if(!key) return; key.classList.add("active"); }
+            function deactivateAll(){ document.querySelectorAll(".key.active").forEach(k=>k.classList.remove("active")); }
+
+            function drawTrail(points){
+              if(points.length < 2){ trailEl.innerHTML = ""; return; }
+              const d = points.map((p,i)=> (i?"L":"M") + p.x + "," + p.y).join("");
+              trailEl.innerHTML = `<svg><path d="${d}"></path></svg>`;
+            }
+
+            function onDown(ev){
+              dragging = true; path = []; lastKey = null; startTime = performance.now();
+              kbd.setPointerCapture(ev.pointerId);
+              const k = keyFromPoint(ev.clientX, ev.clientY); if(k){ path.push(k); lastKey = k; activate(k); }
+              drawTrail([{x:ev.clientX, y:ev.clientY}]);
+            }
+            function onMove(ev){
+              if(!dragging) return;
+              const k = keyFromPoint(ev.clientX, ev.clientY);
+              if(k && k !== lastKey){ path.push(k); lastKey = k; activate(k); }
+              drawTrail([...trailEl.querySelectorAll("path").length?[]:[], {x:ev.clientX,y:ev.clientY}]);
+            }
+            function onUp(ev){
+              if(!dragging) return;
+              dragging = false; kbd.releasePointerCapture(ev.pointerId);
+              const duration = performance.now() - startTime;
+              const unique = simplifyPath(path);
+              if(path.length === 1 || duration < 200){
+                const label = path[0] && path[0].dataset.key;
+                handleSingle(label);
+              } else {
+                const letters = unique.replace(/(space|enter|back|shift|123)/g, "");
+                commit(letters);
+              }
+              deactivateAll(); trailEl.innerHTML = ""; path = []; lastKey = null;
+            }
+
+            function handleSingle(label){
+              switch(label){
+                case "space": commit(" "); break;
+                case "enter": commit("\\n"); break;
+                case "back": screen.value = screen.value.slice(0,-1); window.parent && window.parent.postMessage({type:"keyboardBackspace"},"*"); break;
+                case "shift": /* no-op for now (lowercase lexicon) */ break;
+                default: if(label && /^[a-z]$/.test(label)) commit(label); break;
+              }
+            }
+
+            function lastWord(){
+              const txt = screen.value.trimEnd();
+              const parts = txt.split(/\\s+/);
+              return parts[parts.length-1] || "";
+            }
+
+            function prevWord(){
+              const txt = screen.value.trimEnd();
+              const parts = txt.split(/\\s+/);
+              return parts.length>1 ? parts[parts.length-2] : "";
+            }
+
+            function updateSuggestions(){
+              const prefix = lastWord().toLowerCase();
+              if(!prefix){ chips.forEach((c)=> {c.textContent=""; c.style.visibility="hidden"}); return; }
+              let cands = candidates(prefix, 12);
+              cands = rankWithContext(prevWord(), cands).slice(0,3);
+              chips.forEach((c,i)=>{ c.textContent = cands[i]||""; c.style.visibility = cands[i]?"visible":"hidden"; });
+            }
+
+            const chips = Array.from(document.querySelectorAll(".chip"));
+            chips.forEach(ch => ch.addEventListener("click", ()=>{
+              const w = ch.textContent.trim(); if(!w) return; replaceLastToken(w + " ");
+            }));
+
+            const kbd = document.getElementById("kbd");
+            const screen = document.getElementById("screen");
+            const status = document.getElementById("status");
+            const trailEl = document.getElementById("trail");
+            const clearBtn = document.getElementById("clear");
+            const loadBtn = document.getElementById("doLoad");
+
+            kbd.addEventListener("click", (e)=>{ const k = e.target.closest(".key"); if(!k) return; handleSingle(k.dataset.key); });
+            kbd.addEventListener("pointerdown", onDown);
+            kbd.addEventListener("pointermove", onMove);
+            window.addEventListener("pointerup", onUp);
+
+            clearBtn.addEventListener("click", ()=>{ screen.value = ""; updateSuggestions(); });
+            loadBtn.addEventListener("click", loadCore);
+
+            function layout(){
+              const rows = [
+                ["q","w","e","r","t","y","u","i","o","p"],
+                ["\\u2190","a","s","d","f","g","h","j","k","l","\\u232b"],
+                ["shift","z","x","c","v","b","n","m","back"],
+                ["123","space","enter"]
+              ];
+              kbd.innerHTML = "";
+              const r1 = document.createElement("div"); r1.className = "row r1"; rows[0].forEach(k=> r1.appendChild(makeKey(k)));
+              const r2 = document.createElement("div"); r2.className = "row r2"; rows[1].forEach(k=> r2.appendChild(makeKey(k)));
+              const r3 = document.createElement("div"); r3.className = "row r3"; rows[2].forEach(k=> r3.appendChild(makeKey(k)));
+              const r4 = document.createElement("div"); r4.className = "row r4"; rows[3].forEach(k=> r4.appendChild(makeKey(k)));
+              kbd.append(r1,r2,r3,r4);
+            }
+
+            layout();
+            updateSuggestions();
+          })();
+        </script>
+      </body></html>'>
+    </iframe>
+
+    <div class="note">
+      Tip: Listen for <code>message</code> events and handle <code>keyboardInput</code>, <code>keyboardBackspace</code>, and <code>keyboardReplaceLast</code>.
+      To enable the full ~50k-word core lexicon, place <code>lexicon-core-en.json</code> next to this HTML and press <em>Load core</em> inside the iframe.
+    </div>
+  </div>
+
+  <script>
+    // Demo host page: append/replace text sent from the iframe keyboard
+    const field = document.getElementById("hostField");
+    window.addEventListener("message", (ev) => {
+      if (!ev || !ev.data) return;
+      if (ev.data.type === "keyboardInput") {
+        field.value += ev.data.data.text || "";
+      } else if (ev.data.type === "keyboardBackspace") {
+        field.value = field.value.slice(0,-1);
+      } else if (ev.data.type === "keyboardReplaceLast") {
+        const txt = field.value;
+        const m = txt.match(/([\\s\\S]*?)(\\b)([^\\s]*)$/);
+        if(m){ field.value = m[1] + (m[2]||"") + (ev.data.data.text||""); }
+        else { field.value = ev.data.data.text || ""; }
+      }
+    });
+  </script>
+</body>
+</html>
